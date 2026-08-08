@@ -14,6 +14,10 @@ seaborn>=0.12.0
 plotly>=5.15.0
 streamlit>=1.28.0
 
-# Utilities
+# Utilities & Testing
 tqdm>=4.65.0
 python-dotenv>=1.0.0
+pytest>=7.4.0
+pymupdf>=1.23.0
+
+

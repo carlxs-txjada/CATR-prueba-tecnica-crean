@@ -1,0 +1,101 @@
+import os
+import sys
+import numpy as np
+import pandas as pd
+import sqlite3
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+PROJECT_ROOT = os.path.abspath(os.path.join(os.getcwd(), ".."))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+
+from src.data_engineering.pipeline import build_consolidated_dataset
+from src.ml_modeling.fuzzy_inference import apply_fuzzy_inference_system
+from src.ml_modeling.trainer import train_propensity_model, train_volume_model, assign_commercial_tiers, predict_propensity
+from src.ml_modeling.optimizer import optimize_campaign_launch
+from src.business_ops.process_architecture import map_crean_processes, get_crean_mermaid_diagram, calculate_psi
+
+plt.style.use('seaborn-v0_8-whitegrid' if 'seaborn-v0_8-whitegrid' in plt.style.available else 'default')
+pd.set_option('display.max_columns', 50)
+pd.set_option('display.float_format', lambda x: '%.2f' % x)
+
+print("Entorno híbrido v3 configurado exitosamente.")
+
+
+
+df_features = build_consolidated_dataset()
+print("Dataset Consolidado con Features de Tendencia:")
+display(df_features.head())
+
+
+
+df_fuzzy = apply_fuzzy_inference_system(df_features)
+
+plt.figure(figsize=(10, 4))
+sns.histplot(df_fuzzy['score_propension_difuso'], kde=True, bins=30, color='teal')
+plt.title('Distribución del Score de Propensión Difuso (FIS Mamdani/Sugeno)')
+plt.xlabel('Score Difuso (0 - 100)')
+plt.ylabel('Cantidad de Clientes')
+plt.show()
+
+print(f"Score Difuso Promedio: {df_fuzzy['score_propension_difuso'].mean():.2f} / 100")
+
+
+
+prop_results = train_propensity_model(df_fuzzy)
+
+print("
+Métricas Ensemble en Test:")
+for k, v in prop_results['metrics'].items():
+    print(f" - {k.upper()}: {v:.4f}")
+
+print("
+Análisis de Deciles de Adopción (Lift Chart):")
+display(prop_results['decil_summary'])
+
+
+
+vol_results = train_volume_model(df_fuzzy)
+
+print("
+Métricas ML Tendencia:")
+for k, v in vol_results['metrics'].items():
+    if 'r2' in k:
+        print(f" - {k.upper()}: {v:.4f}")
+    else:
+        print(f" - {k.upper()}: ${v:,.2f}")
+
+df_scored = assign_commercial_tiers(df_fuzzy, prop_results, vol_results)
+display(df_scored[['numero_id', 'score_propension_difuso', 'prob_adopcion', 'volumen_base_12m', 'delta_ml_tendencia', 'volumen_proyectado_12m', 'tier_comercial']].head())
+
+
+
+opt_results = optimize_campaign_launch(
+    df_scored,
+    budget_B=50_000_000,
+    max_capacity_K=15_000,
+    cost_per_client_C=15_000,
+    use_fuzzy=True
+)
+
+df_final = opt_results['df_opt']
+
+print("
+--- RESULTADOS DE OPTIMIZACIÓN ---")
+print(f" - Clientes Seleccionados: {opt_results['selected_count']:,}")
+print(f" - Presupuesto Utilizado: ${opt_results['total_cost']:,.0f} / ${opt_results['budget_B']:,.0f}")
+print(f" - Captación Esperada Total: ${opt_results['total_expected_return']:,.0f}")
+print(f" - ROI Esperado: {opt_results['roi']:.2f}x")
+
+
+
+# Diagrama Mermaid de Procesos CREAN
+mermaid_diagram = get_crean_mermaid_diagram()
+print(mermaid_diagram)
+
+# Mapeo a los 7 Procesos CREAN
+df_procesos = pd.DataFrame(map_crean_processes())
+display(df_procesos)
+
+
